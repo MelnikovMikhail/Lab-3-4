@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+
+namespace LR3.GraphCoverage;
+
+internal sealed class MainForm : Form
+{
+    private readonly GraphCanvas _graph = new();
+    private readonly DataGridView _testsGrid = new();
+    private readonly Label _pathLabel = new();
+    private readonly Label _summaryLabel = new();
+    private readonly TextBox _outputBox = new();
+    private bool _updatingGrid;
+
+    public MainForm()
+    {
+        Text = "ЛР3 — Тестовое покрытие на графах";
+        StartPosition = FormStartPosition.CenterScreen;
+        Width = 1500;
+        Height = 920;
+        MinimumSize = new Size(1120, 720);
+        Font = new Font("Segoe UI", 9.5f);
+        BackColor = Color.FromArgb(245, 247, 250);
+
+        BuildInterface();
+        RunAllTests();
+    }
+
+    private void BuildInterface()
+    {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = BackColor,
+            Padding = new Padding(12)
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Controls.Add(root);
+
+        var header = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(35, 51, 72),
+            Padding = new Padding(18, 8, 18, 8)
+        };
+        var title = new Label
+        {
+            Text = "Лабораторная работа №3 — тестовое покрытие на графах",
+            Dock = DockStyle.Top,
+            Height = 32,
+            ForeColor = Color.White,
+            Font = new Font("Segoe UI", 16, FontStyle.Bold)
+        };
+        var subtitle = new Label
+        {
+            Text = "Исследуемый фрагмент: SimpleAdd() из ЛР1 · Ветвление result == \"\"",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.FromArgb(218, 228, 240),
+            Font = new Font("Segoe UI", 9.5f)
+        };
+        header.Controls.Add(subtitle);
+        header.Controls.Add(title);
+        root.Controls.Add(header, 0, 0);
+
+        var split = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Size = new Size(1400, 780),
+            Orientation = Orientation.Vertical,
+            Panel1MinSize = 620,
+            Panel2MinSize = 400,
+            SplitterDistance = 930,
+            SplitterWidth = 7,
+            BackColor = Color.FromArgb(225, 230, 237)
+        };
+        root.Controls.Add(split, 0, 1);
+
+        var graphPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(8),
+            BackColor = Color.FromArgb(248, 250, 253)
+        };
+        _graph.Dock = DockStyle.Fill;
+        graphPanel.Controls.Add(_graph);
+        split.Panel1.Controls.Add(graphPanel);
+
+        split.Panel2.Padding = new Padding(12, 8, 8, 8);
+        split.Panel2.Controls.Add(BuildTestPanel());
+
+        _testsGrid.SelectionChanged += (_, _) => UpdateSelectedPath();
+    }
+
+    private Control BuildTestPanel()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 6,
+            BackColor = Color.FromArgb(245, 247, 250)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 48));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 52));
+
+        var heading = new Label
+        {
+            Text = "Тестовые случаи",
+            Dock = DockStyle.Fill,
+            Font = new Font("Segoe UI", 14, FontStyle.Bold),
+            ForeColor = Color.FromArgb(38, 51, 70),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        layout.Controls.Add(heading, 0, 0);
+
+        ConfigureGrid();
+        layout.Controls.Add(_testsGrid, 0, 1);
+
+        _pathLabel.Dock = DockStyle.Fill;
+        _pathLabel.Padding = new Padding(8);
+        _pathLabel.BackColor = Color.White;
+        _pathLabel.ForeColor = Color.FromArgb(52, 65, 82);
+        _pathLabel.Text = "Выберите тест, чтобы выделить его путь на графе.";
+        _pathLabel.TextAlign = ContentAlignment.MiddleLeft;
+        layout.Controls.Add(_pathLabel, 0, 2);
+
+        _summaryLabel.Dock = DockStyle.Fill;
+        _summaryLabel.Padding = new Padding(8);
+        _summaryLabel.BackColor = Color.FromArgb(230, 241, 235);
+        _summaryLabel.ForeColor = Color.FromArgb(36, 105, 70);
+        _summaryLabel.Font = new Font("Segoe UI", 10, FontStyle.Bold);
+        _summaryLabel.TextAlign = ContentAlignment.MiddleLeft;
+        layout.Controls.Add(_summaryLabel, 0, 3);
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Padding = new Padding(0, 5, 0, 0)
+        };
+        var runButton = new Button
+        {
+            Text = "Выполнить тесты",
+            AutoSize = true,
+            Height = 32,
+            BackColor = Color.FromArgb(43, 116, 188),
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Padding = new Padding(8, 0, 8, 0)
+        };
+        runButton.FlatAppearance.BorderSize = 0;
+        runButton.Click += (_, _) => RunAllTests();
+
+        var clearButton = new Button
+        {
+            Text = "Снять выделение",
+            AutoSize = true,
+            Height = 32,
+            BackColor = Color.White,
+            ForeColor = Color.FromArgb(55, 68, 85),
+            FlatStyle = FlatStyle.Flat,
+            Padding = new Padding(8, 0, 8, 0)
+        };
+        clearButton.Click += (_, _) =>
+        {
+            _testsGrid.ClearSelection();
+            _testsGrid.CurrentCell = null;
+            _graph.HighlightPath(null);
+            _pathLabel.Text = "Выделение пути снято. Выберите строку теста, чтобы увидеть его маршрут.";
+        };
+        buttons.Controls.Add(runButton);
+        buttons.Controls.Add(clearButton);
+        layout.Controls.Add(buttons, 0, 4);
+
+        _outputBox.Dock = DockStyle.Fill;
+        _outputBox.Multiline = true;
+        _outputBox.ReadOnly = true;
+        _outputBox.ScrollBars = ScrollBars.Vertical;
+        _outputBox.Font = new Font("Consolas", 9.2f);
+        _outputBox.BackColor = Color.FromArgb(255, 255, 255);
+        _outputBox.ForeColor = Color.FromArgb(48, 61, 78);
+        _outputBox.BorderStyle = BorderStyle.FixedSingle;
+        layout.Controls.Add(_outputBox, 0, 5);
+
+        return layout;
+    }
+
+    private void ConfigureGrid()
+    {
+        _testsGrid.Dock = DockStyle.Fill;
+        _testsGrid.ReadOnly = true;
+        _testsGrid.AllowUserToAddRows = false;
+        _testsGrid.AllowUserToDeleteRows = false;
+        _testsGrid.AllowUserToResizeRows = false;
+        _testsGrid.MultiSelect = false;
+        _testsGrid.RowHeadersVisible = false;
+        _testsGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _testsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _testsGrid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
+        _testsGrid.BackgroundColor = Color.White;
+        _testsGrid.BorderStyle = BorderStyle.FixedSingle;
+        _testsGrid.GridColor = Color.FromArgb(224, 229, 236);
+        _testsGrid.EnableHeadersVisualStyles = false;
+        _testsGrid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(232, 237, 244);
+        _testsGrid.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(44, 57, 74);
+        _testsGrid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+        _testsGrid.DefaultCellStyle.Font = new Font("Segoe UI", 8.5f);
+        _testsGrid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(215, 231, 248);
+        _testsGrid.DefaultCellStyle.SelectionForeColor = Color.FromArgb(35, 51, 72);
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Number", HeaderText = "№", FillWeight = 35 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "Сценарий", FillWeight = 145 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "A", HeaderText = "a", FillWeight = 55 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "B", HeaderText = "b", FillWeight = 55 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Expected", HeaderText = "Ожид.", FillWeight = 60 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Actual", HeaderText = "Факт", FillWeight = 60 });
+        _testsGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Status", HeaderText = "Статус", FillWeight = 70 });
+    }
+
+    private void RunAllTests()
+    {
+        _updatingGrid = true;
+        _testsGrid.Rows.Clear();
+        var results = new List<GraphTestResult>();
+        var output = new StringBuilder();
+        output.AppendLine("=== Тестирование фрагмента SimpleAdd() ===");
+        output.AppendLine();
+
+        foreach (GraphTestCase test in TestData.Cases)
+        {
+            string actual = SimpleAddFunction.SimpleAdd(test.A, test.B);
+            bool passed = actual == test.Expected;
+            var result = new GraphTestResult(test, actual, passed);
+            results.Add(result);
+
+            _testsGrid.Rows.Add(
+                test.Number,
+                test.Name,
+                test.A,
+                test.B,
+                test.Expected,
+                actual,
+                passed ? "Пройден" : "Ошибка");
+
+            output.AppendLine($"{test.Number}. {test.Name}");
+            output.AppendLine($"   Ввод: a=\"{test.A}\", b=\"{test.B}\"");
+            output.AppendLine($"   Ожидалось: \"{test.Expected}\"; получено: \"{actual}\"");
+            output.AppendLine($"   Путь: [{string.Join(", ", test.Path)}]");
+            output.AppendLine($"   Результат: {(passed ? "OK" : "FAIL")}");
+            output.AppendLine();
+        }
+
+        int passedCount = results.Count(r => r.Passed);
+        var coveredEdges = new HashSet<(int From, int To)>();
+        foreach (GraphTestResult result in results.Where(r => r.Passed))
+        {
+            for (int i = 0; i < result.TestCase.Path.Length - 1; i++)
+                coveredEdges.Add((result.TestCase.Path[i], result.TestCase.Path[i + 1]));
+        }
+
+        const int totalEdges = 6;
+        output.AppendLine($"Пройдено тестов: {passedCount} из {results.Count}");
+        output.AppendLine($"Покрытие рёбер графа: {coveredEdges.Count} из {totalEdges}");
+        output.AppendLine(passedCount == results.Count && coveredEdges.Count == totalEdges
+            ? "Все тесты пройдены; все рёбра графа покрыты."
+            : "Есть ошибки тестирования или непокрытые рёбра.");
+
+        _outputBox.Text = output.ToString();
+        _summaryLabel.Text = $"Тесты: {passedCount}/{results.Count} пройдено   ·   Покрытие рёбер: {coveredEdges.Count}/{totalEdges}";
+        _summaryLabel.BackColor = passedCount == results.Count && coveredEdges.Count == totalEdges
+            ? Color.FromArgb(230, 241, 235)
+            : Color.FromArgb(250, 231, 226);
+        _summaryLabel.ForeColor = passedCount == results.Count && coveredEdges.Count == totalEdges
+            ? Color.FromArgb(36, 105, 70)
+            : Color.FromArgb(165, 55, 45);
+
+        _updatingGrid = false;
+        if (_testsGrid.Rows.Count > 0)
+        {
+            _testsGrid.Rows[0].Selected = true;
+            _testsGrid.CurrentCell = _testsGrid.Rows[0].Cells[0];
+            UpdateSelectedPath();
+        }
+    }
+
+    private void UpdateSelectedPath()
+    {
+        if (_updatingGrid || _testsGrid.SelectedRows.Count == 0)
+            return;
+
+        int rowIndex = _testsGrid.SelectedRows[0].Index;
+        if (rowIndex < 0 || rowIndex >= TestData.Cases.Count)
+            return;
+
+        GraphTestCase test = TestData.Cases[rowIndex];
+        _graph.HighlightPath(test.Path);
+        _pathLabel.Text = $"Путь теста {test.Number}: {string.Join(" → ", test.Path)}\n{test.Purpose}";
+    }
+}
