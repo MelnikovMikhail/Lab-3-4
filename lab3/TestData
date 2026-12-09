@@ -1,0 +1,48 @@
+using System.Collections.Generic;
+
+namespace LR3.GraphCoverage;
+
+internal sealed record GraphTestCase(
+    int Number,
+    string Name,
+    string A,
+    string B,
+    string Expected,
+    int[] Path,
+    string Purpose);
+
+internal sealed record GraphTestResult(
+    GraphTestCase TestCase,
+    string Actual,
+    bool Passed);
+
+internal static class TestData
+{
+    public static readonly IReadOnlyList<GraphTestCase> Cases = new[]
+    {
+        new GraphTestCase(
+            1,
+            "Нулевая сумма",
+            "000",
+            "000",
+            "0",
+            new[] { 1, 2, 3, 4, 6 },
+            "Проверка ветви «Да»: после удаления нулей строка result пустая."),
+        new GraphTestCase(
+            2,
+            "Удаление ведущих нулей",
+            "000",
+            "005",
+            "5",
+            new[] { 1, 2, 3, 5, 6 },
+            "Проверка ветви «Нет»: после удаления ведущих нулей остаётся значение."),
+        new GraphTestCase(
+            3,
+            "Пример из ЛР1",
+            "135",
+            "77",
+            "102",
+            new[] { 1, 2, 3, 5, 6 },
+            "Дополнительная проверка")
+    };
+}
