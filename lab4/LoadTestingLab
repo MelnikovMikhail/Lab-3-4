@@ -1,0 +1,131 @@
+
+#include <iostream>
+#include <vector>
+#include <thread>
+#include <chrono>
+#include <atomic>
+#include <mutex>
+#include <random>
+#include <numeric>
+
+using namespace std::chrono;
+
+// --- 1. Эмуляция целевой системы (Target System) ---
+// Имитируем обращение к БД или вызов внешнего API
+bool simulate_network_request() {
+    // Генерируем случайную задержку от 10 до 50 мс
+    thread_local std::mt19937 generator(std::random_device{}());
+    std::uniform_int_distribution<int> distribution(10, 50);
+
+    int delay = distribution(generator);
+    std::this_thread::sleep_for(milliseconds(delay));
+
+    // Имитация вероятности ошибки (HTTP 500)
+    return distribution(generator) > 12;
+}
+
+// --- 2. Глобальные счетчики метрик ---
+std::atomic<int> successful_requests(0);
+std::atomic<int> failed_requests(0);
+std::mutex latencies_mutex;
+std::vector<double> latencies;
+
+// --- 3. Логика виртуального пользователя (Worker) ---
+void load_worker(int requests_per_thread) {
+    std::vector<double> local_latencies;
+    local_latencies.reserve(requests_per_thread);
+
+    for (int i = 0; i < requests_per_thread; ++i) {
+        auto start_time = high_resolution_clock::now();
+
+        bool success = simulate_network_request();
+
+        auto end_time = high_resolution_clock::now();
+        duration<double, std::milli> elapsed = end_time - start_time;
+
+        local_latencies.push_back(elapsed.count());
+
+        if (success) {
+            successful_requests++;
+        }
+        else {
+            failed_requests++;
+        }
+    }
+
+    // Добавляем локальные метрики в глобальный вектор
+    std::lock_guard<std::mutex> lock(latencies_mutex);
+    latencies.insert(
+        latencies.end(),
+        local_latencies.begin(),
+        local_latencies.end()
+    );
+}
+
+// --- 4. Координатор нагрузочного тестирования ---
+int main() {
+    const int num_threads = 500;          // Количество одновременных пользователей
+    const int requests_per_thread = 20;  // Запросов на каждого пользователя
+    const int total_requests = num_threads * requests_per_thread;
+
+    std::cout << "Starting Load Test...\n";
+    std::cout << "Virtual Users (Threads): " << num_threads << "\n";
+    std::cout << "Requests per User: " << requests_per_thread << "\n";
+    std::cout << "Total Requests planned: " << total_requests << "\n\n";
+
+    auto test_start = high_resolution_clock::now();
+
+    // Запуск потоков генерации нагрузки
+    std::vector<std::thread> threads;
+
+    for (int i = 0; i < num_threads; ++i) {
+        threads.emplace_back(load_worker, requests_per_thread);
+
+        // Интервал между запуском потоков — 100 мс
+        std::this_thread::sleep_for(milliseconds(100));
+    }
+
+    // Ожидание завершения всех потоков
+    for (auto& t : threads) {
+        t.join();
+    }
+
+    auto test_end = high_resolution_clock::now();
+    duration<double> test_duration = test_end - test_start;
+
+    // --- 5. Анализ и вывод результатов ---
+// Средняя задержка
+    double avg_latency = std::accumulate(
+        latencies.begin(), latencies.end(), 0.0
+    ) / latencies.size();
+
+    // Пропускная способность
+    double tps = successful_requests.load() / test_duration.count();
+
+    // Сортировка времени отклика по возрастанию
+    std::sort(latencies.begin(), latencies.end());
+
+    // Вычисление индексов перцентилей
+    size_t index95 = static_cast<size_t>(latencies.size() * 0.95);
+    size_t index99 = static_cast<size_t>(latencies.size() * 0.99);
+
+    // Получение значений P95 и P99
+    double p95 = latencies[index95];
+    double p99 = latencies[index99];
+
+    std::cout << "=== Load Test Results ===\n";
+    std::cout << "Execution Time: "
+        << test_duration.count() << " seconds\n";
+    std::cout << "Successful Requests: "
+        << successful_requests.load() << "\n";
+    std::cout << "Failed Requests: "
+        << failed_requests.load() << "\n";
+    std::cout << "Throughput (TPS): "
+        << tps << " req/sec\n";
+    std::cout << "Average Latency: "
+        << avg_latency << " ms\n";
+    std::cout << "P95 Latency: " << p95 << " ms\n";
+    std::cout << "P99 Latency: " << p99 << " ms\n";
+
+    return 0;
+}
